@@ -39,7 +39,7 @@ License: MIT
 --
 -- @class file
 -- @name LibRangeCheck-3.0
-local MAJOR_VERSION = "LibRangeCheck-3.0"
+local MAJOR_VERSION = "PullRange-LibRangeCheck-3.0"
 local MINOR_VERSION = 38
 
 ---@class lib
@@ -83,7 +83,17 @@ local UnitIsUnit = UnitIsUnit
 local UnitGUID = UnitGUID
 local UnitIsDeadOrGhost = UnitIsDeadOrGhost
 local CheckInteractDistance = CheckInteractDistance
-local IsSpellBookItemInRange = _G.IsSpellInRange or function(index, spellBank, unit)
+local IsSpellBookItemInRange = _G.IsSpellInRange
+local useForeverSpellBook = isForever and C_SpellBook and C_SpellBook.IsSpellBookItemInRange
+if useForeverSpellBook then
+  IsSpellBookItemInRange = function(index, _, unit)
+    local result = C_SpellBook.IsSpellBookItemInRange(index, Enum.SpellBookSpellBank.Player, unit)
+    if issecretvalue and issecretvalue(result) then return nil end
+    if result == true then return 1 end
+    if result == false then return 0 end
+  end
+end
+IsSpellBookItemInRange = IsSpellBookItemInRange or function(index, spellBank, unit)
   local result = C_Spell.IsSpellInRange(index, unit)
   if result == true then
     return 1
@@ -3868,6 +3878,7 @@ local function findSpellIdx(spellName)
       local spellType, spellID, spellInfo = GetSpellBookItemInfo(i, BOOKTYPE_SPELL)
       if spellInfo then -- new API output available
         if Enum.SpellBookItemType and spellInfo.itemType == Enum.SpellBookItemType.Spell and not spellInfo.isOffSpec then -- retail - filter for only active spec "SPELL"
+          if useForeverSpellBook then return i end
           return spellID
         end
       elseif spellType == "SPELL" then -- classic/era
@@ -4077,7 +4088,10 @@ local function getCachedRange(unit, noItems, maxCacheAge)
   -- compose cache key out of unit guid and noItems
   local guid = UnitGUID(unit)
   -- unfortunately, caching on GUID is not possible due to secrets, using unit instead
-  local cacheKey = (isMidnight and issecretvalue(guid) and unit or guid) .. (noItems and "-1" or "-0")
+  if (issecretvalue and issecretvalue(guid)) or not guid then
+    return getRange(unit, noItems)
+  end
+  local cacheKey = guid .. (noItems and "-1" or "-0")
   local cacheItem = rangeCache[cacheKey] or nil
 
   local currentTime = GetTime()

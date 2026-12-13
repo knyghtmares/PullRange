@@ -45,6 +45,10 @@ local function DistanceText(unit, lower, upper)
     if lower and upper then return ("%g–%g yd away"):format(lower, upper) end
     if upper then return ("≤%g yd away"):format(upper) end
     if lower then return (">%g yd away"):format(lower) end
+    if UnitIsInInteractRange then
+        local ok, inRange = pcall(UnitIsInInteractRange, unit)
+        if ok and Plain(inRange) == true then return "In interact range" end
+    end
     return "Distance unknown"
 end
 
@@ -53,12 +57,22 @@ local function PullRadius(unit)
     return EstimateRadius(Number(UnitLevel("player")), Number(UnitLevel(unit)))
 end
 
-local function RangeBounds(unit)
-    local library = LibStub:GetLibrary("LibRangeCheck-3.0", true)
-    if library then
-        local ok, lower, upper = pcall(library.GetRange, library, unit, true)
-        if ok then return Number(lower), Number(upper) end
-    end
+local function CheckRange(library, unit, checkVisible, noItems)
+    local ok, lower, upper = pcall(library.GetRange, library, unit, checkVisible, noItems)
+    if ok then return Number(lower), Number(upper) end
+end
+
+local function RangeBounds(unit, selected)
+    local library = LibStub:GetLibrary("PullRange-LibRangeCheck-3.0", true)
+    if not library then return end
+
+    local lower, upper = CheckRange(library, unit, true, false)
+    if lower or upper then return lower, upper end
+
+    -- Visible nameplates and mouseover tooltips already establish visibility.
+    -- Retry with the non-item checks when an item probe cannot return a range.
+    local rangeUnit = selected and "target" or unit
+    return CheckRange(library, rangeUnit, false, true)
 end
 
 local active, pool = {}, {}
@@ -105,11 +119,12 @@ local function UpdateIndicator(unit, frame)
     local radius = PullRadius(unit)
     local lower, upper
     if (unengaged and radius) or selected then
-        lower, upper = RangeBounds(unit)
+        lower, upper = RangeBounds(unit, selected)
     end
 
     local state = unengaged and Classify(radius, lower, upper) or "Unknown"
-    local label = state == "Unknown" and "Pull range unknown" or ("%s ~%d yd pull"):format(state, radius)
+    local label = radius and ("~%d yd pull"):format(radius) or "Pull range unknown"
+    if state ~= "Unknown" then label = state .. " " .. label end
     if selected then
         local distance = DistanceText(unit, lower, upper)
         label = unengaged and (distance .. " - " .. label) or distance
